@@ -1,8 +1,30 @@
-// A tiny seeded RNG (mulberry32) so the painted sky is identical on every
-// run: the stars never jump between a screenshot and the game itself.
+// Deterministic randomness for The Clockmaker's Attic.
+//
+// The game itself never rolls dice, but the scenery does: the stars over
+// the balcony, the dust motes in the attic light, the faint flicker of the
+// lanterns. Those decorations must look the same every time a screenshot
+// is taken with the same seed, so they come from a tiny seeded generator
+// instead of Math.random.
 
-export function mulberry32(seed) {
-  let a = seed >>> 0;
+// Turn any seed — a number, or a short string such as '1' — into a
+// 32-bit integer the generator below can start from.
+export function seedNumber(seed) {
+  if (typeof seed === 'number' && Number.isFinite(seed)) {
+    return seed >>> 0;
+  }
+  const text = String(seed ?? 'clockmaker');
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+// Mulberry32: a small, fast generator with a long period. Returns a
+// function that yields a fresh number in [0, 1) on every call.
+export function makeRng(seed) {
+  let a = seedNumber(seed);
   return function next() {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
@@ -12,17 +34,25 @@ export function mulberry32(seed) {
   };
 }
 
-// Deterministic star field for a scene: [x, y, radius, twinkleDelay].
-export function starField(seed, count, width, height) {
-  const rand = mulberry32(seed);
-  const stars = [];
-  for (let i = 0; i < count; i += 1) {
-    stars.push({
-      x: Math.round(rand() * width * 10) / 10,
-      y: Math.round(rand() * height * 10) / 10,
-      r: Math.round((0.8 + rand() * 1.8) * 10) / 10,
-      delay: Math.round(rand() * 3 * 10) / 10,
-    });
+// A number between low (inclusive) and high (exclusive) from the generator.
+export function range(rng, low, high) {
+  return low + rng() * (high - low);
+}
+
+// One element of an array, picked by the generator.
+export function pick(rng, list) {
+  return list[Math.floor(rng() * list.length)];
+}
+
+// A fresh ordering of the array's elements, decided by the generator.
+// The input array is left untouched.
+export function shuffled(rng, list) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const held = out[i];
+    out[i] = out[j];
+    out[j] = held;
   }
-  return stars;
+  return out;
 }

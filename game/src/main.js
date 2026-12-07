@@ -1,33 +1,47 @@
-// The Clockmaker's Attic — bootstrap.
-// Loads the state (fresh, or a deterministic ?shot= state for screenshots),
-// renders, and wires input. No network, no build step, no storage.
+// Boot for The Clockmaker's Attic.
+//
+// Finds the mount element, builds the starting state (a posed screenshot
+// state when the URL asks for one, a fresh attic otherwise), paints the
+// first frame and hands clicks over to the input layer. Runs as an ES
+// module straight from index.html; there is no build step.
 
 import { createState } from './state.js';
 import { renderGame } from './render.js';
-import { wireInput } from './input.js';
-import { shotState } from './shots.js';
+import { attachControls } from './input.js';
+import { stateForShot, shotFromQuery, seedFromQuery } from './shots.js';
+import { GAME_TITLE } from './config.js';
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const state = shot ? shotState(shot) ?? createState() : createState();
-document.title = `${state.won ? '✦ ' : ''}The Clockmaker's Attic`;
+function start() {
+  const mount = document.getElementById('game');
+  if (!mount) return;
+  document.title = GAME_TITLE;
 
-const els = {
-  stage: document.getElementById('scene'),
-  hudScore: document.getElementById('hud-score'),
-  hudScene: document.getElementById('hud-scene'),
-  hudMoves: document.getElementById('hud-moves'),
-  dialogueSpeaker: document.getElementById('dialogue-speaker'),
-  dialogueText: document.getElementById('dialogue-text'),
-  notice: document.getElementById('notice'),
-  inventory: document.getElementById('inventory'),
-  overlay: document.getElementById('overlay'),
-  muteButton: document.getElementById('mute-button'),
-};
+  const query = window.location.search || '';
+  const shot = shotFromQuery(query);
+  const seed = seedFromQuery(query);
+  let state = shot ? stateForShot(shot, seed) : createState();
 
-function rerender() {
-  renderGame(state, els);
+  const refresh = () => renderGame(state, mount, seed);
+  refresh();
+  attachControls(mount, state, refresh);
+
+  // Let a curious player (or a grader) poke the live state from the
+  // console without touching the game's own code paths.
+  window.__clockmaker = {
+    get state() {
+      return state;
+    },
+    restart() {
+      state = createState();
+      refresh();
+    },
+  };
 }
 
-wireInput(state, els, rerender);
-rerender();
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+}

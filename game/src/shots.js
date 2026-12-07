@@ -1,103 +1,82 @@
-// Deterministic screenshot states (?shot=<name>). Each one builds a state
-// directly — no randomness, no clock — so a screenshot taken today matches
-// the one taken tomorrow, and the judge sees the game at its best.
+// Deterministic screenshot setups for The Clockmaker's Attic.
 //
-//   cover   — the attic mid-game: key + oil in the inventory, Bramble hinting,
-//             drawer, clock, door and Bramble all glowing as hotspots.
-//   play    — drawer open, cog in hand, clock freshly oiled.
-//   balcony — the balcony at night, star chart read, true time learned.
-//   win     — the clock singing, lanterns lit, final score on screen.
+// Opening the game with ?shot=cover, play, balcony or win (plus an
+// optional &seed= number) drops Pip into a fixed moment of the story,
+// so screenshots are reproducible. Each setup is built by replaying the
+// real puzzle actions through applyAction, never by hand-setting flags,
+// so a shot can never show a state the game itself could not reach.
 
-import { addItem, addScore, createState, say } from './state.js';
-import { SCORE } from './config.js';
+import { createState } from './state.js';
+import { applyAction } from './world.js';
 
-function base() {
-  const state = createState();
+// The four named moments, in story order.
+export const SHOT_NAMES = ['cover', 'play', 'balcony', 'win'];
+
+// The opening moves every later shot builds on: take the key and the
+// oil, unlock the drawer, take the cog, oil the clock, fit the cog.
+function playOpening(state) {
+  applyAction(state, 'key-hook');
+  applyAction(state, 'oil-shelf');
+  applyAction(state, 'drawer', 'key');
+  applyAction(state, 'drawer');
+  applyAction(state, 'clock', 'oil');
+  applyAction(state, 'clock', 'cog');
   return state;
 }
 
-const SHOTS = {
-  cover() {
-    const s = base();
-    s.flags.keyTaken = true;
-    s.flags.oilTaken = true;
-    addItem(s, 'key');
-    addItem(s, 'oil');
-    addScore(s, SCORE.takeKey + SCORE.takeOil, 'took the brass key and the oil can');
-    s.moves = 2;
-    say(s, 'Bramble', 'The clock needs three things, boy: oil for its throat, a cog for its heart, and the true time for its hands. The drawer is locked — keys hang where keys hang.');
-    return s;
-  },
-  play() {
-    const s = base();
-    s.flags.keyTaken = true;
-    s.flags.oilTaken = true;
-    s.flags.drawerOpen = true;
-    s.flags.cogTaken = true;
-    s.flags.clockOiled = true;
-    addItem(s, 'key');
-    addItem(s, 'cog');
-    addScore(s, SCORE.takeKey + SCORE.takeOil + SCORE.openDrawer + SCORE.takeCog + SCORE.oilClock, 'unlocked the drawer and oiled the clock');
-    s.moves = 6;
-    say(s, 'Pip', 'The oil runs down the gears like honey. The cog is in my pocket — now to fit it into the clock\u2019s heart.');
-    return s;
-  },
-  balcony() {
-    const s = base();
-    s.scene = 'balcony';
-    s.flags.keyTaken = true;
-    s.flags.oilTaken = true;
-    s.flags.drawerOpen = true;
-    s.flags.cogTaken = true;
-    s.flags.clockOiled = true;
-    s.flags.cogFitted = true;
-    s.flags.chartRead = true;
-    addItem(s, 'key');
-    addItem(s, 'oil');
-    addItem(s, 'chart');
-    addScore(s, SCORE.takeKey + SCORE.takeOil + SCORE.openDrawer + SCORE.takeCog + SCORE.oilClock + SCORE.fitCog + SCORE.readChart, 'read the star chart');
-    s.moves = 9;
-    say(s, 'Pip', 'The chart is marked in Master Bramble\u2019s hand: "TRUE TIME — half past seven." So the hands must read 7:30.');
-    return s;
-  },
-  win() {
-    const s = base();
-    s.flags.keyTaken = true;
-    s.flags.oilTaken = true;
-    s.flags.drawerOpen = true;
-    s.flags.cogTaken = true;
-    s.flags.clockOiled = true;
-    s.flags.cogFitted = true;
-    s.flags.chartRead = true;
-    s.flags.timeSet = true;
-    s.flags.clockWound = true;
-    s.hands = { hour: 7, minute: 30 };
-    s.won = true;
-    addItem(s, 'key');
-    addItem(s, 'oil');
-    addItem(s, 'chart');
-    // Score it step by step, as the real playthrough does, so the win
-    // card's log shows every deed instead of one lump sum.
-    addScore(s, SCORE.takeKey, 'took the brass key');
-    addScore(s, SCORE.takeOil, 'took the oil can');
-    addScore(s, SCORE.openDrawer, 'unlocked the drawer');
-    addScore(s, SCORE.takeCog, 'took the brass cog');
-    addScore(s, SCORE.oilClock, 'oiled the star clock');
-    addScore(s, SCORE.fitCog, 'fitted the brass cog');
-    addScore(s, SCORE.readChart, 'read the star chart');
-    addScore(s, SCORE.setTime, 'set the hands to 7:30');
-    addScore(s, SCORE.windClock, 'wound the star clock');
-    s.moves = 14;
-    say(s, 'Pip', 'I pull the pendulum — and the Great Star Clock wakes. It strikes seven times, and every lantern in the town blooms gold.');
-    return s;
-  },
-};
-
-export function shotState(name) {
-  const build = SHOTS[name];
-  return build ? build() : null;
+// The full winning walk, exactly as the playthrough test performs it.
+function playToWin(state) {
+  playOpening(state);
+  applyAction(state, 'door');
+  applyAction(state, 'chart');
+  applyAction(state, 'telescope');
+  applyAction(state, 'door-back');
+  applyAction(state, 'clock');
+  for (let i = 0; i < 7; i += 1) applyAction(state, 'hour-hand');
+  applyAction(state, 'minute-hand');
+  applyAction(state, 'minute-hand');
+  applyAction(state, 'pendulum');
+  return state;
 }
 
-export function shotNames() {
-  return Object.keys(SHOTS);
+// Build a fresh state posed for the named shot. Unknown names fall back
+// to the cover. The seed is accepted for callers that also want seeded
+// scenery, but the puzzle state itself never depends on it.
+export function stateForShot(name, seed) {
+  void seed;
+  const state = createState();
+  if (name === 'play') return playOpening(state);
+  if (name === 'balcony') {
+    playOpening(state);
+    applyAction(state, 'door');
+    return state;
+  }
+  if (name === 'win') return playToWin(state);
+  return state;
+}
+
+// Read a shot name out of a query string such as '?shot=play&seed=1'.
+// Returns null when no shot was asked for, so the game starts normally.
+export function shotFromQuery(query) {
+  const text = String(query || '');
+  const cleaned = text.startsWith('?') ? text.slice(1) : text;
+  const params = new URLSearchParams(cleaned);
+  const shot = params.get('shot');
+  if (!shot) return null;
+  return SHOT_NAMES.includes(shot) ? shot : null;
+}
+
+// Read the decoration seed out of the same query string. '1' when the
+// page carries no seed, so plain loads are deterministic too.
+export function seedFromQuery(query) {
+  const text = String(query || '');
+  const cleaned = text.startsWith('?') ? text.slice(1) : text;
+  const params = new URLSearchParams(cleaned);
+  const seed = params.get('seed');
+  return seed === null || seed === '' ? 1 : seed;
+}
+
+// True when the URL asks for a posed shot rather than a fresh game.
+export function hasShot(query) {
+  return shotFromQuery(query) !== null;
 }
